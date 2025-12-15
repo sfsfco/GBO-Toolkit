@@ -1,0 +1,74 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+
+  resource:
+    attributes:
+      - key: service.namespace
+        value: game-backend
+        action: upsert
+
+exporters:
+  # AWS CloudWatch EMF for metrics (embedded metric format)
+  awsemf:
+    namespace: GBOToolkit
+    region: ${env:AWS_REGION}
+    log_group_name: /gbo-toolkit/${env:ENVIRONMENT}/metrics
+    log_stream_name: otel-metrics
+    dimension_rollup_option: NoDimensionRollup
+
+  # AWS CloudWatch Logs for traces/logs
+  awscloudwatchlogs:
+    log_group_name: /gbo-toolkit/${env:ENVIRONMENT}/traces
+    log_stream_name: otel-traces
+    region: ${env:AWS_REGION}
+
+  # AWS X-Ray for distributed tracing
+  awsxray:
+    region: ${env:AWS_REGION}
+
+  # Debug exporter for local development
+  debug:
+    verbosity: detailed
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [debug]
+    
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [debug]
+    
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]
+
+  telemetry:
+    logs:
+      level: info

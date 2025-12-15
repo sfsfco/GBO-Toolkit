@@ -1,0 +1,29 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Copy the main package
+COPY package*.json ./
+COPY tsconfig.json ./
+COPY src ./src
+
+# Copy example app
+COPY examples ./examples
+
+# Install all dependencies
+RUN npm install
+
+# Build main library
+RUN npm run build
+
+# Install example dependencies
+WORKDIR /app/examples
+RUN npm install
+
+WORKDIR /app
+
+# Expose port
+EXPOSE 3000
+
+# Start the example app
+CMD ["node", "examples/index.js"]

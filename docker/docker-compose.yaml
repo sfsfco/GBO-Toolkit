@@ -1,0 +1,72 @@
+services:
+  # OpenTelemetry Collector
+  otel-collector:
+    image: amazon/aws-otel-collector:latest
+    container_name: gbo-otel-collector
+    command: ["--config=/etc/otel-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-config.yaml:ro
+      - ~/.aws:/root/.aws:ro  # AWS credentials for local development
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "13133:13133" # Health check
+      - "8888:8888"   # Metrics
+    healthcheck:
+      test: ["CMD", "/healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - gbo-network
+
+  # Example game API (for testing)
+  game-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.example
+    container_name: gbo-game-api
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - SERVICE_NAME=game-api
+      - ENVIRONMENT=development
+    ports:
+      - "3000:3000"
+    depends_on:
+      otel-collector:
+        condition: service_healthy
+    networks:
+      - gbo-network
+
+  # PostgreSQL for testing DB instrumentation
+  postgres:
+    image: postgres:15-alpine
+    container_name: gbo-postgres
+    environment:
+      - POSTGRES_USER=gamedb
+      - POSTGRES_PASSWORD=gamedb123
+      - POSTGRES_DB=game_backend
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gamedb -d game_backend"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gbo-network
+
+networks:
+  gbo-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
